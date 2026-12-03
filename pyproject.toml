@@ -14,6 +14,11 @@ classifiers = [
 dynamic = ["dependencies"]
 keywords=["osint", "pentest", "cybersecurity", "investigation", "hideandsec", "malfrats"]
 
+[project.optional-dependencies]
+# Maps statistics moved behind a BotGuard attestation; recovering them needs a
+# real browser. Optional so the rest of GHunt keeps working without it.
+maps = ["playwright>=1.40"]
+
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 

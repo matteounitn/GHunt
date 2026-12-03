@@ -13,6 +13,7 @@ from ghunt.objects.base import *
 from ghunt.helpers.utils import *
 from ghunt.objects.utils import *
 from ghunt.helpers.knowledge import get_gmaps_type_translation
+from ghunt.helpers.maps_browser import get_reviews_via_browser
 
 
 def get_datetime(datepublished: str):
@@ -47,18 +48,32 @@ def get_datetime(datepublished: str):
 
 async def get_reviews(as_client: httpx.AsyncClient, gaia_id: str) -> Tuple[str, Dict[str, int]]:
     """Extracts the target's statistics, reviews and photos."""
+    print("Getting statistics")
+    err, stats = await _get_reviews_http(as_client, gaia_id)
+    if err != "unavailable":
+        return err, stats
+    # The endpoint now demands a BotGuard attestation bound to the request
+    # payload, so render the profile page and read the counters off it.
+    return await get_reviews_via_browser(gaia_id)
+
+async def _get_reviews_http(as_client: httpx.AsyncClient, gaia_id: str) -> Tuple[str, Dict[str, int]]:
+    """Statistics from the undocumented MAS endpoint, now behind a BotGuard check."""
     stats = {}
 
-    print("Getting statistics")
     req = await as_client.get(f"https://www.google.com/locationhistory/preview/mas?authuser=0&hl=en&gl=us&pb={gb.config.templates['gmaps_pb']['stats'].format(gaia_id)}")
     if req.status_code == 302 and req.headers["Location"].startswith("https://www.google.com/sorry/index"):
         return "failed", stats
+    if req.status_code != 200:
+        return "unavailable", stats
 
-    data = json.loads(req.text[5:])
-    if not data[16][8]:
-        return "empty", stats
-    stats = {sec[6]:sec[7] for sec in data[16][8][0]}
-    total_reviews = stats["Reviews"] + stats["Ratings"] + stats["Photos"]
+    try:
+        data = json.loads(req.text[5:])
+        if not data[16][8]:
+            return "empty", stats
+        stats = {sec[6]:sec[7] for sec in data[16][8][0]}
+    except (ValueError, IndexError, TypeError, KeyError):
+        return "unavailable", stats
+    total_reviews = sum(stats.get(k, 0) for k in ("Reviews", "Ratings", "Photos"))
     if not total_reviews:
         return "empty", stats
 
@@ -310,7 +325,11 @@ def output(err: str, stats: Dict[str, int], gaia_id: str):
     if err == "failed":
         print("\n[-] Your IP has been blocked by Google. Try again later.")
         return
-    
+
+    elif err == "unavailable":
+        print("\n[-] Statistics require a browser: install the 'playwright' extra and run 'playwright install chromium'.")
+        return
+
     elif err == "empty":
         print("\n[-] No reviews, ratings or photos found.")
         return
