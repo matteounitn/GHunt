@@ -97,8 +97,8 @@ async def hunt(as_client: httpx.AsyncClient, gaia_id: str, json_file: Path=None)
 
     gb.rc.print("\n🗺️ Maps data", style="green4")
 
-    err, stats = await gmaps.get_reviews(as_client, gaia_id)
-    gmaps.output(err, stats, gaia_id)
+    err, stats, reviews = await gmaps.get_reviews(as_client, gaia_id)
+    gmaps.output(err, stats, gaia_id, reviews)
 
     if json_file:
         if container == "PROFILE":
@@ -106,7 +106,7 @@ async def hunt(as_client: httpx.AsyncClient, gaia_id: str, json_file: Path=None)
                 "profile": target,
                 "maps": {
                     # "photos": photos,
-                    # "reviews": reviews,
+                    "reviews": reviews or None,
                     "stats": stats
                 }
             }

@@ -46,14 +46,14 @@ def get_datetime(datepublished: str):
 
     return (datetime.today() - delta).replace(microsecond=0, second=0)
 
-async def get_reviews(as_client: httpx.AsyncClient, gaia_id: str) -> Tuple[str, Dict[str, int]]:
+async def get_reviews(as_client: httpx.AsyncClient, gaia_id: str) -> Tuple[str, Dict[str, int], List[MapsReview]]:
     """Extracts the target's statistics, reviews and photos."""
     print("Getting statistics")
     err, stats = await _get_reviews_http(as_client, gaia_id)
     if err != "unavailable":
-        return err, stats
+        return err, stats, []
     # The endpoint now demands a BotGuard attestation bound to the request
-    # payload, so render the profile page and read the counters off it.
+    # payload, so render the profile page and read the payload off the browser.
     return await get_reviews_via_browser(gaia_id)
 
 async def _get_reviews_http(as_client: httpx.AsyncClient, gaia_id: str) -> Tuple[str, Dict[str, int]]:
@@ -300,13 +300,14 @@ def calculate_probable_location(geolocator: Nominatim, reviews_and_photos: List[
         confidence = translate_confidence(panel / maxscore * 100)
         for nb, loc in enumerate(locs):
             avg = avg_location(loc["locations"])
-            while True:
-                try:
-                    location = geolocator.reverse(f"{avg[0]}, {avg[1]}", timeout=10).raw["address"]
-                    break
-                except:
-                    pass
+            try:
+                location = geolocator.reverse(f"{avg[0]}, {avg[1]}", timeout=10).raw["address"]
+            except Exception:
+                # Nominatim is best-effort: without it the coordinates still work.
+                location = {"town": f"{avg[0]:.4f}, {avg[1]:.4f}"}
             location = sanitize_location(location)
+            if not location:
+                continue
             locs[nb]["avg"] = location
             del locs[nb]["locations"]
             del locs[nb]["score"]
@@ -317,7 +318,7 @@ def calculate_probable_location(geolocator: Nominatim, reviews_and_photos: List[
 
         return confidence, locs
 
-def output(err: str, stats: Dict[str, int], gaia_id: str):
+def output(err: str, stats: Dict[str, int], gaia_id: str, reviews: List[MapsReview] = None):
     """Pretty print the Maps results, and do some guesses."""
 
     print(f"\nProfile page : https://www.google.com/maps/contrib/{gaia_id}/reviews")
@@ -342,6 +343,14 @@ def output(err: str, stats: Dict[str, int], gaia_id: str):
     if err == "private":
         print("\n[-] Reviews are private.")
         return
+
+    if reviews:
+        geolocator = Nominatim(user_agent="ghunt")
+        confidence, locations = calculate_probable_location(geolocator, reviews, gb.config.gmaps_radius)
+        print(f"\n[+] Probable location (confidence => {confidence}) :")
+        for loc in locations:
+            if "avg" in loc:
+                print(f"- {loc['avg']['town']}, {loc['avg']['country']}")
 
     # I removed the costs calculation because of a Google update : https://github.com/mxrch/GHunt/issues/529
 
